@@ -4,12 +4,13 @@ import traceback
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pymongo import MongoClient
 import telegram
-from telegram import FSInputFile, InputMediaPhoto
+from telegram import InputMediaPhoto
 
 def load_and_fix_bot():
     with open("bot.py", "r", encoding="utf-8") as f:
-        lines = f.read().replace("\t", "    ").splitlines()
+        text = f.read()
 
+    lines = text.replace("\t", "    ").splitlines()
     start_f = None
     for i, line in enumerate(lines):
         if 'if data in ("f_atk"' in line:
@@ -146,15 +147,9 @@ def clear_fid(key):
     FILE_ID_CACHE.pop(key, None)
     if col is not None:
         try:
-            col.update_one(
-                {"_id": "image_cache"},
-                {"$unset": {f"ids.{key}": ""}}
-            )
+            col.update_one({"_id": "image_cache"}, {"$unset": {f"ids.{key}": ""}})
         except Exception:
             pass
-
-def make_fs(path):
-    return FSInputFile(path)
 
 def find_enemy_key_path(name):
     if not name:
@@ -170,14 +165,6 @@ def find_enemy_key_path(name):
             return k, None
     return None, None
 
-def get_photo_source(enemy_name):
-    key, path = find_enemy_key_path(enemy_name)
-    if key and key in FILE_ID_CACHE:
-        return FILE_ID_CACHE[key], key, path, True
-    if path:
-        return make_fs(path), key, path, False
-    return None, None, None, False
-
 def get_current_enemy(query):
     try:
         p = ns["get_player"](query.from_user.id)
@@ -192,6 +179,9 @@ def get_current_enemy(query):
         print("enemy lookup error:", e)
     return None
 
+def open_photo(path):
+    return open(path, "rb")
+
 orig_edit_text = telegram.CallbackQuery.edit_message_text
 
 async def patched_edit_text(self, text, *args, **kwargs):
@@ -199,13 +189,11 @@ async def patched_edit_text(self, text, *args, **kwargs):
     parse_mode = kwargs.get("parse_mode", "HTML")
     markup = kwargs.get("reply_markup")
 
-    source, key, path, is_cached = (None, None, None, False)
-    if enemy_name:
-        source, key, path, is_cached = get_photo_source(enemy_name)
+    key, path = find_enemy_key_path(enemy_name) if enemy_name else (None, None)
+    cached_fid = FILE_ID_CACHE.get(key) if key else None
+    caption = text[:1020] if len(text) > 1024 else text
 
-    if source is not None and enemy_name:
-        caption = text[:1020] if len(text) > 1024 else text
-
+    if enemy_name and (cached_fid or path):
         if self.message.photo:
             old_cap = self.message.caption or ""
             clean_enemy = enemy_name
@@ -220,39 +208,32 @@ async def patched_edit_text(self, text, *args, **kwargs):
                     )
                 except Exception as e:
                     print("edit_caption error:", e)
+
+            media_src = cached_fid
+            f_obj = None
+            if not media_src and path:
+                f_obj = open_photo(path)
+                media_src = f_obj
             try:
-                media = InputMediaPhoto(
-                    media=source,
-                    caption=caption,
-                    parse_mode=parse_mode
-                )
-                res = await self.edit_message_media(
-                    media=media,
-                    reply_markup=markup
-                )
-                if not is_cached and key and res and res.photo:
+                media = InputMediaPhoto(media=media_src, caption=caption, parse_mode=parse_mode)
+                res = await self.edit_message_media(media=media, reply_markup=markup)
+                if not cached_fid and key and res and getattr(res, "photo", None):
                     save_fid(key, res.photo[-1].file_id)
                 return res
             except Exception as e:
                 print("edit_media error:", e)
-                if is_cached and key:
+                if cached_fid and key:
                     clear_fid(key)
-                    if path:
-                        try:
-                            media = InputMediaPhoto(
-                                media=make_fs(path),
-                                caption=caption,
-                                parse_mode=parse_mode
-                            )
-                            res = await self.edit_message_media(
-                                media=media,
-                                reply_markup=markup
-                            )
-                            if res and res.photo:
+                if path:
+                    try:
+                        with open(path, "rb") as f2:
+                            media = InputMediaPhoto(media=f2, caption=caption, parse_mode=parse_mode)
+                            res = await self.edit_message_media(media=media, reply_markup=markup)
+                            if res and getattr(res, "photo", None):
                                 save_fid(key, res.photo[-1].file_id)
                             return res
-                        except Exception as e2:
-                            print("fallback media error:", e2)
+                    except Exception as e2:
+                        print("fallback edit_media error:", e2)
                 try:
                     return await self.edit_message_caption(
                         caption=caption,
@@ -261,45 +242,48 @@ async def patched_edit_text(self, text, *args, **kwargs):
                     )
                 except Exception:
                     pass
+            finally:
+                if f_obj:
+                    try:
+                        f_obj.close()
+                    except Exception:
+                        pass
         else:
             chat_id = self.message.chat_id
             try:
                 await self.message.delete()
             except Exception:
                 pass
-            try:
-                bot = self.get_bot()
-                sent = await bot.send_photo(
-                    chat_id=chat_id,
-                    photo=source,
-                    caption=caption,
-                    parse_mode=parse_mode,
-                    reply_markup=markup
-                )
-                if not is_cached and key and sent and sent.photo:
-                    save_fid(key, sent.photo[-1].file_id)
-                return sent
-            except Exception as e:
-                print("send_photo error:", e)
-                if is_cached and key:
+            bot = self.get_bot()
+            if cached_fid:
+                try:
+                    return await bot.send_photo(
+                        chat_id=chat_id,
+                        photo=cached_fid,
+                        caption=caption,
+                        parse_mode=parse_mode,
+                        reply_markup=markup
+                    )
+                except Exception as e:
+                    print("send cached photo error:", e)
                     clear_fid(key)
-                    if path:
-                        try:
-                            bot = self.get_bot()
-                            sent = await bot.send_photo(
-                                chat_id=chat_id,
-                                photo=make_fs(path),
-                                caption=caption,
-                                parse_mode=parse_mode,
-                                reply_markup=markup
-                            )
-                            if sent and sent.photo:
-                                save_fid(key, sent.photo[-1].file_id)
-                            return sent
-                        except Exception as e2:
-                            print("fallback send_photo error:", e2)
+            if path:
+                try:
+                    with open(path, "rb") as f2:
+                        sent = await bot.send_photo(
+                            chat_id=chat_id,
+                            photo=f2,
+                            caption=caption,
+                            parse_mode=parse_mode,
+                            reply_markup=markup
+                        )
+                        if key and sent and getattr(sent, "photo", None):
+                            save_fid(key, sent.photo[-1].file_id)
+                        return sent
+                except Exception as e:
+                    print("send_photo error:", e)
 
-    if self.message.photo and source is None:
+    if self.message.photo and not (enemy_name and (cached_fid or path)):
         chat_id = self.message.chat_id
         try:
             await self.message.delete()
