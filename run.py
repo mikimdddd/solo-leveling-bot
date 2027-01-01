@@ -549,4 +549,18 @@ async def wrapped_callback(update, context):
         ns["save_data"]()
         await query.edit_message_text(
             f"🌀 وارد {t['emblem']} {t['name']} شدی!\n\n" + ns["fight_text"](p),
-            parse_mode="
+            parse_mode="HTML",
+            reply_markup=ns["fight_kb"](p)
+        )
+        return
+
+    return await orig_callback_handler(update, context)
+
+ns["spawn_enemy"] = new_spawn_enemy
+ns["check_level_up"] = tiered_check_level_up
+ns["callback_handler"] = wrapped_callback
+
+try:
+    ns["main"]()
+except Exception:
+    traceback.print_exc()
