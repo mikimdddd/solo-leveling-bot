@@ -18,7 +18,7 @@ def fix_bot():
         if shift > 0:
             end = len(lines)
             for j in range(start + 1, len(lines)):
-                if lines[j].startswith("def main():"):
+                if 'if data.startswith(("gratk:"' in lines[j]:
                     end = j
                     break
             for i in range(start, end):
