@@ -559,8 +559,9 @@ async def wrapped_callback(update, context):
 ns["spawn_enemy"] = new_spawn_enemy
 ns["check_level_up"] = tiered_check_level_up
 ns["callback_handler"] = wrapped_callback
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
-# ================== سیستم کامل فروشگاه، مهارت‌ها، تجهیزات و توضیحات ==================
+# ================== سیستم مهارت‌ها و فروشگاه ==================
 SKILL_BASE_INFO = {
     "f_skill":  {"name": "🗡️ مهارت سایه", "req_lv": 1, "mp": (12, 0.9), "buy": 0, "up_cost": 500, "max_lv": 6, "start_lv": 1},
     "f_shield": {"name": "🛡️ سپر سایه", "req_lv": 10, "mp": (15, 1.0), "buy": 1500, "up_cost": 1000, "max_lv": 6, "start_lv": 0},
@@ -571,26 +572,19 @@ SKILL_BASE_INFO = {
 }
 
 def s_lvl(p, sid):
-    if sid in ("f_rush", "f_leech"):
-        return 0
-    if not isinstance(p.get("skill_lvls"), dict):
-        p["skill_lvls"] = {}
+    if sid in ("f_rush", "f_leech"): return 0
+    if not isinstance(p.get("skill_lvls"), dict): p["skill_lvls"] = {}
     sl = p["skill_lvls"]
-    sl.pop("f_rush", None)
-    sl.pop("f_leech", None)
+    sl.pop("f_rush", None); sl.pop("f_leech", None)
     info = SKILL_BASE_INFO.get(sid)
-    if not info:
-        return 0
-    if sid not in sl:
-        sl[sid] = info["start_lv"]
+    if not info: return 0
+    if sid not in sl: sl[sid] = info["start_lv"]
     return int(sl[sid])
 
 def set_s_lvl(p, sid, val):
-    if not isinstance(p.get("skill_lvls"), dict):
-        p["skill_lvls"] = {}
+    if not isinstance(p.get("skill_lvls"), dict): p["skill_lvls"] = {}
     p["skill_lvls"][sid] = val
-    p["skill_lvls"].pop("f_rush", None)
-    p["skill_lvls"].pop("f_leech", None)
+    p["skill_lvls"].pop("f_rush", None); p["skill_lvls"].pop("f_leech", None)
 
 def s_cost(sid, lvl):
     b, m = SKILL_BASE_INFO[sid]["mp"]
@@ -599,71 +593,57 @@ def s_cost(sid, lvl):
 def get_eq_skill(p):
     eq = p.get("equipped_skill")
     if eq in ("f_rush", "f_leech") or eq not in SKILL_BASE_INFO:
-        eq = "f_skill"
-        p["equipped_skill"] = eq
+        eq = "f_skill"; p["equipped_skill"] = eq
     if eq == "f_arise":
-        if p.get("level", 1) < 50:
-            eq = "f_skill"
-            p["equipped_skill"] = eq
-    else:
-        if s_lvl(p, eq) < 1:
-            eq = "f_skill"
-            p["equipped_skill"] = eq
+        if p.get("level", 1) < 50: eq = "f_skill"; p["equipped_skill"] = eq
+    elif s_lvl(p, eq) < 1:
+        eq = "f_skill"; p["equipped_skill"] = eq
     return eq
-
 def skill_effect_desc(sid, sl):
     if sid == "f_skill":
         mult = 1.0 + max(0, sl - 1) * 0.18
-        txt = f"ضربهٔ سنگین بر اساس حملهٔ مهارتی ({mult:.2f}x)"
+        txt = f"ضربه سنگین ({mult:.2f}x حمله مهارتی)"
         if sl < 6:
             txt += f" | لول بعد: {1.0 + sl * 0.18:.2f}x"
         return txt
     if sid == "f_shield":
         red = 30 + max(0, sl - 1) * 10
         ref = 20 + max(0, sl - 1) * 5
-        txt = f"تضعیف {red}% حملهٔ بعدی دشمن + بازتاب {ref}% آسیب (بدون هیل)"
+        txt = f"تضعیف {red}% حمله بعدی + بازتاب {ref}% (بدون هیل)"
         if sl < 6:
             txt += f" | لول بعد: {red + 10}% / {ref + 5}%"
         return txt
     if sid == "f_heal":
-        return "درمان ۲۰٪ جان خودت و اعضای زندهٔ رید (مرده‌ها را زنده نمی‌کند، بدون لول‌آپ)"
+        return "درمان ۲۰٪ جان خودت و اعضای زنده رید (مرده‌ها را زنده نمی‌کند، بدون لول‌آپ)"
     if sid == "f_bind":
         mult = 1.0 + max(0, sl - 1) * 0.25
         ch = 25 + max(0, sl - 1) * 10
-        txt = f"دمیج {mult:.2f}x مهارت + {ch}% شانس فلج کردن دشمن"
+        txt = f"دمیج {mult:.2f}x + {ch}% شانس فلج کردن"
         if sl < 6:
             txt += f" | لول بعد: {mult + 0.25:.2f}x و {ch + 10}%"
         return txt
     if sid == "f_domain":
         mult = 1.0 + max(0, sl - 1) * 0.25
-        txt = f"ضربهٔ نهایی {mult:.2f}x مهارت + بونوس سایه‌ها (بدون تضعیف حملهٔ دشمن و بدون هیل)"
+        txt = f"ضربه نهایی {mult:.2f}x + بونوس سایه‌ها (بدون تضعیف دشمن و بدون هیل)"
         if sl < 6:
             txt += f" | لول بعد: {mult + 0.25:.2f}x"
         return txt
     if sid == "f_arise":
-        return "احضار ۵ سایهٔ جوخه برای ضربهٔ سنگین + بازیابی ۱۸٪ جان (از لول ۵۰، بدون نیاز به لول‌آپ)"
+        return "احضار ۵ سایه جوخه + ۱۸٪ بازیابی جان (از لول ۵۰، بدون لول‌آپ)"
     return ""
 
-# ---------- منوی اصلی ----------
-orig_main_menu_kb_final = ns["main_menu_kb"]
+orig_main_menu_kb = ns["main_menu_kb"]
 
-def main_menu_kb_final(p):
-    kb = orig_main_menu_kb_final(p)
-    rows = list(kb.inline_keyboard)
-    new_row = [InlineKeyboardButton("🎒 تجهیزات و مهارت فعال", callback_data="loadout")]
-    if rows:
-        rows.insert(-1, new_row)
-    else:
-        rows.append(new_row)
+def main_menu_kb(p):
+    rows = list(orig_main_menu_kb(p).inline_keyboard)
+    rows.insert(-1, [InlineKeyboardButton("🎒 تجهیزات و مهارت فعال", callback_data="loadout")])
     return InlineKeyboardMarkup(rows)
 
-ns["main_menu_kb"] = main_menu_kb_final
+ns["main_menu_kb"] = main_menu_kb
 
-# ---------- فروشگاه ۳ قسمتی ----------
 def shop_home_text(p):
     return (
-        f"🛒 <b>فروشگاه شکارچی</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
+        f"🛒 <b>فروشگاه شکارچی</b>\n━━━━━━━━━━━━━━━━━━\n"
         f"💰 طلا: <b>{p['gold']}</b> | 🧪 HP: {p['hp_potions']} | 💧 MP: {p['mp_potions']}\n\n"
         f"یک بخش را انتخاب کن:"
     )
@@ -679,12 +659,7 @@ def shop_home_kb(p):
     ])
 
 def shop_weapons_text(p):
-    return (
-        f"🗡️ <b>فروشگاه سلاح‌ها و آرتیفکت‌ها</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"💰 طلا: <b>{p['gold']}</b>\n"
-        f"سلاح‌های افسانه‌ای قدرت بسیار بالایی دارند:"
-    )
+    return f"🗡️ <b>فروشگاه سلاح‌ها و آرتیفکت‌ها</b>\n━━━━━━━━━━━━━━━━━━\n💰 طلا: <b>{p['gold']}</b>"
 
 def shop_weapons_kb(p):
     owned_art = {a["id"] for a in p.get("artifacts", [])}
@@ -692,23 +667,21 @@ def shop_weapons_kb(p):
     rows = []
     for w in ns["SPECIAL_WEAPONS"]:
         if w["id"] in owned_wpn:
-            rows.append([InlineKeyboardButton(f"✅ {w['name']} (دارید)", callback_data="noop")])
+            rows.append([InlineKeyboardButton(f"✅ {w['name']}", callback_data="noop")])
         else:
             lock = "" if p["level"] >= w["req_lv"] else f" 🔒Lv{w['req_lv']}"
             rows.append([InlineKeyboardButton(f"{w['name']} - {w['price']}💰{lock}", callback_data=f"buy_wpn:{w['id']}")])
     for art in ns["ARTIFACTS"]:
         if art["id"] in owned_art:
-            rows.append([InlineKeyboardButton(f"✅ {art['name']} (دارید)", callback_data="noop")])
+            rows.append([InlineKeyboardButton(f"✅ {art['name']}", callback_data="noop")])
         else:
             lock = "" if p["level"] >= art["req_lv"] else f" 🔒Lv{art['req_lv']}"
             rows.append([InlineKeyboardButton(f"{art['name']} - {art['price']}💰{lock}", callback_data=f"buy_art:{art['id']}")])
-    rows.append([InlineKeyboardButton("🔙 بازگشت به فروشگاه", callback_data="shop")])
+    rows.append([InlineKeyboardButton("🔙 بازگشت", callback_data="shop")])
     return InlineKeyboardMarkup(rows)
-
 def shop_potions_text(p):
     return (
-        f"🧪 <b>فروشگاه معجون‌ها</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
+        f"🧪 <b>فروشگاه معجون‌ها</b>\n━━━━━━━━━━━━━━━━━━\n"
         f"💰 طلا: <b>{p['gold']}</b>\n"
         f"🧪 معجون جان: {p['hp_potions']} | 💧 معجون مانا: {p['mp_potions']}"
     )
@@ -719,7 +692,7 @@ def shop_potions_kb(p):
             InlineKeyboardButton("🧪 معجون جان (۸۰💰)", callback_data="buy_hp_pot"),
             InlineKeyboardButton("💧 معجون مانا (۷۰💰)", callback_data="buy_mp_pot"),
         ],
-        [InlineKeyboardButton("🔙 بازگشت به فروشگاه", callback_data="shop")],
+        [InlineKeyboardButton("🔙 بازگشت", callback_data="shop")],
     ])
 
 def shop_skills_text(p):
@@ -814,7 +787,6 @@ def skill_info_text(p, sid):
 
 ns["shop_text"] = shop_home_text
 ns["shop_kb"] = shop_home_kb
-
 # ---------- منوی تجهیزات و مهارت فعال ----------
 def loadout_text(p):
     eq = get_eq_skill(p)
@@ -926,7 +898,6 @@ def raid_fight_kb_final(chat_id):
 
 ns["fight_kb"] = fight_kb_final
 ns["raid_fight_kb"] = raid_fight_kb_final
-
 prev_cb_final = ns["callback_handler"]
 
 async def final_callback_handler(update, context):
@@ -995,60 +966,60 @@ async def final_callback_handler(update, context):
         await query.answer()
         await query.edit_message_text(loadout_skills_text(p), parse_mode="HTML", reply_markup=loadout_skills_kb(p))
         return
-
-    if data.startswith("equip_wpn:"):
-        key = data.split(":", 1)[1]
-        if key == "none":
-            p["equipped_weapon"] = None
-            ns["save_data"]()
-            await query.answer("🚫 سلاح برداشته شد (مشت)!")
-        else:
-            found = None
-            for w in p.get("weapons", []):
-                if w.get("uid") == key or w.get("id") == key:
-                    found = w
-                    break
-            if not found:
-                await query.answer("این سلاح را نداری!", show_alert=True)
-                return
-            p["equipped_weapon"] = found.get("uid") or found.get("id")
-            ns["save_data"]()
-            await query.answer(f"✅ سلاح تجهیز شد: {found.get('name', 'سلاح')}")
-        await query.edit_message_text(loadout_weapons_text(p), parse_mode="HTML", reply_markup=loadout_weapons_kb(p))
-        return
-
-    if data.startswith("equip_skill:"):
-        sid = data.split(":", 1)[1]
-        if sid not in SKILL_BASE_INFO:
-            await query.answer("مهارت نامعتبر!", show_alert=True)
-            return
-        info = SKILL_BASE_INFO[sid]
-        if sid == "f_arise":
-            if p["level"] < 50:
-                await query.answer("🔒 رستاخیز از لول ۵۰ فعال می‌شود!", show_alert=True)
-                return
-        else:
-            if s_lvl(p, sid) < 1:
-                await query.answer("🛒 اول این مهارت را از فروشگاه بخر!", show_alert=True)
-                return
-            if p["level"] < info["req_lv"]:
-                await query.answer(f"🔒 نیاز لول {info['req_lv']}!", show_alert=True)
-                return
-        p["equipped_skill"] = sid
+        if data.startswith("equip_wpn:"):
+    key = data.split(":", 1)[1]
+    if key == "none":
+        p["equipped_weapon"] = None
         ns["save_data"]()
-        await query.answer(f"✅ مهارت فعال: {info['name']}")
-        await query.edit_message_text(loadout_skills_text(p), parse_mode="HTML", reply_markup=loadout_skills_kb(p))
-        return
+        await query.answer("🚫 سلاح برداشته شد (مشت)!")
+    else:
+        found = None
+        for w in p.get("weapons", []):
+            if w.get("uid") == key or w.get("id") == key:
+                found = w
+                break
+        if not found:
+            await query.answer("این سلاح را نداری!", show_alert=True)
+            return
+        p["equipped_weapon"] = found.get("uid") or found.get("id")
+        ns["save_data"]()
+        await query.answer(f"✅ سلاح تجهیز شد: {found.get('name', 'سلاح')}")
+    await query.edit_message_text(loadout_weapons_text(p), parse_mode="HTML", reply_markup=loadout_weapons_kb(p))
+    return
 
-    if data.startswith("buy_skill:"):
-        sid = data.split(":", 1)[1]
-        info = SKILL_BASE_INFO.get(sid)
-        if not info or sid in ("f_skill", "f_arise"):
-            await query.answer("این مهارت قابل خرید نیست!", show_alert=True)
+if data.startswith("equip_skill:"):
+    sid = data.split(":", 1)[1]
+    if sid not in SKILL_BASE_INFO:
+        await query.answer("مهارت نامعتبر!", show_alert=True)
+        return
+    info = SKILL_BASE_INFO[sid]
+    if sid == "f_arise":
+        if p["level"] < 50:
+            await query.answer("🔒 رستاخیز از لول ۵۰ فعال می‌شود!", show_alert=True)
+            return
+    else:
+        if s_lvl(p, sid) < 1:
+            await query.answer("🛒 اول این مهارت را از فروشگاه بخر!", show_alert=True)
             return
         if p["level"] < info["req_lv"]:
             await query.answer(f"🔒 نیاز لول {info['req_lv']}!", show_alert=True)
-            return  
+            return
+    p["equipped_skill"] = sid
+    ns["save_data"]()
+    await query.answer(f"✅ مهارت فعال: {info['name']}")
+    await query.edit_message_text(loadout_skills_text(p), parse_mode="HTML", reply_markup=loadout_skills_kb(p))
+    return
+
+if data.startswith("buy_skill:"):
+    sid = data.split(":", 1)[1]
+    info = SKILL_BASE_INFO.get(sid)
+    if not info or sid in ("f_skill", "f_arise"):
+        await query.answer("این مهارت قابل خرید نیست!", show_alert=True)
+        return
+    if p["level"] < info["req_lv"]:
+        await query.answer(f"🔒 نیاز لول {info['req_lv']}!", show_alert=True)
+        return
+    if s_lvl(p, sid) >= 1:
         await query.answer("این مهارت را از قبل داری!", show_alert=True)
         return
     if p["gold"] < info["buy"]:
@@ -1084,330 +1055,3 @@ if data.startswith("up_skill:"):
     await query.answer(f"✅ {info['name']} به لول {lv+1} ارتقا یافت!")
     await query.edit_message_text(shop_skills_text(p), parse_mode="HTML", reply_markup=shop_skills_kb(p))
     return
-# ---------- اجرای مهارت فعال در نبرد انفرادی ----------
-if data in ("f_skill", "f_shield", "f_heal", "f_bind", "f_domain", "f_arise"):
-    eq = get_eq_skill(p)
-    if data != eq:
-        eq_name = SKILL_BASE_INFO[eq]["name"]
-        await query.answer(f"⚠️ مهارت فعال تو «{eq_name}» است! برای تغییر به منوی تجهیزات برو.", show_alert=True)
-        return
-    await query.answer()
-    f = p.get("fight")
-    if not f:
-        await query.edit_message_text("نبردی در جریان نیست.", reply_markup=ns["main_menu_kb"](p))
-        return
-    info = SKILL_BASE_INFO[data]
-    lvl = p["level"]
-    if lvl < info["req_lv"]:
-        await query.answer(f"🔒 نیاز لول {info['req_lv']}!", show_alert=True)
-        return
-    if data == "f_arise":
-        if f.get("arise_used") or not p.get("arise_squad"):
-            await query.answer("رستاخیز قابل استفاده نیست!", show_alert=True)
-            return
-    else:
-        sl = s_lvl(p, data)
-        if sl < 1:
-            await query.answer("ابتدا این مهارت را بخر!", show_alert=True)
-            return
-    cost = s_cost(data, lvl)
-    if p["mp"] < cost:
-        await query.answer(f"💧 مانا کافی نداری! نیاز: {cost} MP", show_alert=True)
-        return
-    p["mp"] -= cost
-    logs = []
-
-    if data == "f_skill":
-        sl = s_lvl(p, data)
-        mult = 1 + (sl - 1) * 0.18
-        dmg = int((ns["total_skill_atk"](p) * 1.85 + random.randint(5, 12)) * mult)
-        f["hp"] -= dmg
-        logs.append(f"🗡️ مهارت سایه Lv.{sl} ({cost} MP): {dmg} آسیب سنگین!")
-    elif data == "f_shield":
-        sl = s_lvl(p, data)
-        red = 0.30 + (sl - 1) * 0.10
-        ref = 0.20 + (sl - 1) * 0.05
-        f["shield"] = {"reduce": red, "reflect": ref}
-        logs.append(f"🛡️ سپر سایه Lv.{sl} ({cost} MP): تضعیف {int(red*100)}% حمله بعدی + بازتاب {int(ref*100)}%")
-    elif data == "f_heal":
-        heal = int(ns["total_max_hp"](p) * 0.20)
-        p["hp"] = min(ns["total_max_hp"](p), p["hp"] + heal)
-        logs.append(f"🌿 هیل گروهی ({cost} MP): +{heal} جان (۲۰٪)")
-    elif data == "f_bind":
-        sl = s_lvl(p, data)
-        mult = 1 + (sl - 1) * 0.25
-        dmg = int((ns["total_skill_atk"](p) * 2.15 + random.randint(10, 25)) * mult)
-        f["hp"] -= dmg
-        chance = 0.25 + (sl - 1) * 0.10
-        if f["hp"] > 0 and random.random() < chance:
-            f["stunned"] = True
-            logs.append(f"❄️ زنجیر سایه Lv.{sl} ({cost} MP): {dmg} آسیب | دشمن فلج شد! (شانس {int(chance*100)}%)")
-        else:
-            logs.append(f"❄️ زنجیر سایه Lv.{sl} ({cost} MP): {dmg} آسیب")
-    elif data == "f_domain":
-        sl = s_lvl(p, data)
-        mult = 1 + (sl - 1) * 0.25
-        sh_b = ns["shadow_bonus"](p)
-        dmg = int((ns["total_skill_atk"](p) * 3.0 + sh_b * 1.8 + random.randint(15, 35)) * mult)
-        f["hp"] -= dmg
-        logs.append(f"🌌 قلمرو پادشاه Lv.{sl} ({cost} MP): {dmg} آسیب!")
-    elif data == "f_arise":
-        f["arise_used"] = True
-        sum_atk = sum(s["atk"] for s in p["arise_squad"])
-        dmg = int((sum_atk * 2.2) + ns["total_skill_atk"](p) * 1.25)
-        f["hp"] -= dmg
-        heal = int(ns["total_max_hp"](p) * 0.18)
-        p["hp"] = min(ns["total_max_hp"](p), p["hp"] + heal)
-        names = "، ".join(s["name"] for s in p["arise_squad"])
-        logs.append(f"👑🌑 <b>Arise!</b> ({names}) ({cost} MP)\n⚔️ آسیب: {dmg} | ❤️ +{heal} جان")
-
-    if f["hp"] > 0:
-        if f.get("stunned"):
-            f["stunned"] = False
-            logs.append(f"❄️ {f['name']} فلج است و حمله نمی‌کند!")
-        else:
-            raw_edmg = max(2, f["atk"] - int(ns["total_def"](p) * 0.55) + random.randint(-1, 3))
-            if f.get("shield"):
-                sh = f.pop("shield")
-                edmg = max(1, int(raw_edmg * (1 - sh["reduce"])))
-                reflect = int(raw_edmg * sh["reflect"])
-                f["hp"] -= reflect
-                logs.append(f"🛡️ سپر سایه: {edmg} آسیب جذب شد | {reflect} بازتاب!")
-            else:
-                edmg = raw_edmg
-                logs.append(f"💥 {f['name']} زد: {edmg} آسیب.")
-            p["hp"] -= edmg
-if p["hp"] <= 0:
-    lost = int(p["gold"] * 0.12)
-    p["gold"] -= lost
-    p["hp"] = max(25, ns["total_max_hp"](p) // 2)
-    p["fight"] = None
-    ns["save_data"]()
-    await query.edit_message_text(
-        "\n".join(logs) + f"\n\n💀 شکست خوردی! -{lost} طلا.",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 منوی اصلی", callback_data="menu")]])
-    )
-    return
-
-if f["hp"] <= 0:
-    p["kills"] += 1
-    if f.get("is_special"):
-        exp_g = int((f["reward_exp"] + p["level"] * 15) * ns["premium_mult"](p))
-        gold_g = int((f["reward_gold"] + p["level"] * 10) * ns["premium_mult"](p))
-        p["special_kills"] += 1
-        boss_shadow = {"name": f"سایهٔ {f['name']}", "atk": f.get("shadow_atk", 30), "tier": f.get("tier", "A")}
-        p["defeated"].append(boss_shadow)
-        p["defeated"] = p["defeated"][-30:]
-        p["exp"] += exp_g
-        p["gold"] += gold_g
-        logs.append(f"👑 باس نابود شد! +{exp_g} EXP | +{gold_g}💰")
-        logs.append(f"🌑 روح اضافه شد (⚔{boss_shadow['atk']})")
-    else:
-        exp_g = int(((75 if f["is_boss"] else 30) + p["level"] * (15 if f["is_boss"] else 6)) * ns["premium_mult"](p))
-        gold_g = int(((160 if f["is_boss"] else 50) + p["level"] * (16 if f["is_boss"] else 5)) * ns["premium_mult"](p))
-        p["exp"] += exp_g
-        p["gold"] += gold_g
-        logs.append(f"🏆 {f['name']} شکست خورد! +{exp_g} EXP | +{gold_g}💰")
-        e_shadow = {"name": f"سایهٔ {f['name']}", "atk": max(3, int((6 if f["is_boss"] else 3) + p["level"] * 0.5)), "tier": "B" if f["is_boss"] else "D"}
-        p["defeated"].append(e_shadow)
-        p["defeated"] = p["defeated"][-30:]
-        if random.random() < (0.65 if f["is_boss"] else 0.22):
-            idx_max = min(len(ns["SHADOW_POOL"]) - 1, max(1, p["level"] // 10 + (2 if f["is_boss"] else 0)))
-            s = random.choice(ns["SHADOW_POOL"][:idx_max + 1])
-            p["shadows"].append(s)
-            logs.append(f"👥✨ سایه: {s['name']} (+{s['atk']} حمله)")
-        if random.random() < (0.35 if f["is_boss"] else 0.08):
-            rar = random.choice(["معمولی", "نادر", "کمیاب", "حماسی"])
-            rmult = {"معمولی": 1.0, "نادر": 1.4, "کمیاب": 1.9, "حماسی": 2.5}[rar]
-            wp = int((6 + p["level"] * 0.9) * rmult)
-            ws = int((5 + p["level"] * 0.8) * rmult)
-            wname = f"⚔️ سلاح {rar} {f['name']}"
-            _, equipped = ns["give_weapon"](p, wname, wp, ws, rar, "C")
-            logs.append(f"🎁 سلاح دراپ شد: {wname} (⚔{wp} | 🗡{ws})" + (" ✅ تجهیز شد!" if equipped else ""))
-
-    lv_msg = ns["check_level_up"](p)
-    if lv_msg:
-        logs.append(lv_msg)
-
-    if f.get("is_special"):
-        p["fight"] = None
-        ns["save_data"]()
-        await query.edit_message_text("\n".join(logs) + "\n\n" + ns["main_menu_text"](p), parse_mode="HTML", reply_markup=ns["main_menu_kb"](p))
-        return
-
-    if f["room"] < 4:
-        p["fight"] = new_spawn_enemy(p, f["room"] + 1)
-        ns["save_data"]()
-        await query.edit_message_text("\n".join(logs) + "\n\n🚪 اتاق بعدی!\n\n" + ns["fight_text"](p), parse_mode="HTML", reply_markup=fight_kb_final(p))
-        return
-    else:
-        p["gates_cleared"] += 1
-        p["fight"] = None
-        ns["save_data"]()
-        await query.edit_message_text("\n".join(logs) + "\n\n🎉 گیت پاکسازی شد!\n\n" + ns["main_menu_text"](p), parse_mode="HTML", reply_markup=ns["main_menu_kb"](p))
-        return
-
-ns["save_data"]()
-await query.edit_message_text("\n".join(logs) + "\n\n" + ns["fight_text"](p), parse_mode="HTML", reply_markup=fight_kb_final(p))
-return
-if data.startswith("grskl:"):
-    chat_id = int(data.split(":")[1])
-    raids = ns.get("ACTIVE_RAIDS") or ns.get("GROUP_RAIDS") or {}
-    raid = raids.get(chat_id)
-    if not raid or not raid.get("active") or raid.get("finished"):
-        await query.answer("نبردی در جریان نیست!", show_alert=True)
-        return
-    uid = str(u.id)
-    if uid not in raid["members"]:
-        await query.answer("شما عضو این رید نیستید!", show_alert=True)
-        return
-    eq = get_eq_skill(p)
-    info = SKILL_BASE_INFO[eq]
-    if p["level"] < info["req_lv"]:
-        await query.answer(f"🔒 {info['name']} نیاز به لول {info['req_lv']} دارد!", show_alert=True)
-        return
-    if eq == "f_arise":
-        if not p.get("arise_squad"):
-            await query.answer("👑 جوخهٔ رستاخیز خالی است!", show_alert=True)
-            return
-        if uid in raid.get("arise_used", set()):
-            await query.answer("👑 رستاخیز در این رید قبلاً استفاده شده!", show_alert=True)
-            return
-    else:
-        if s_lvl(p, eq) < 1:
-            await query.answer("🛒 اول این مهارت را از فروشگاه بخر!", show_alert=True)
-            return
-    if uid in raid["dead"]:
-        await query.answer("💀 شما ناک‌داون شده‌اید! فقط با معجون جان می‌توانید برگردید.", show_alert=True)
-        return
-    now = time.time()
-    if now - raid["members"][uid].get("last_action", 0) < 2:
-        await query.answer("⏳ ۲ ثانیه صبر کن!", show_alert=True)
-        return
-    cost = s_cost(eq, p["level"])
-    if p["mp"] < cost:
-        await query.answer(f"💧 مانا کافی نداری! نیاز: {cost} MP", show_alert=True)
-        return
-    await query.answer()
-    p["mp"] -= cost
-    logs = []
-    skip_counter = False
-
-    if eq == "f_heal":
-        healed = []
-        for m_uid in list(raid["members"].keys()):
-            if m_uid in raid["dead"]:
-                continue
-            mp = ns["SAVE_DATA"].get(m_uid)
-            if not mp:
-                continue
-            m_max = ns["total_max_hp"](mp)
-            h = int(m_max * 0.20)
-            mp["hp"] = min(m_max, mp["hp"] + h)
-            healed.append(f"{mp['name']}(+{h})")
-        logs.append(f"🌿 {p['name']} هیل گروهی ۲۰٪ ({cost} MP): " + "، ".join(healed))
-        skip_counter = True
-    elif eq == "f_shield":
-        sl = s_lvl(p, eq)
-        red = 0.30 + (sl - 1) * 0.10
-        ref = 0.20 + (sl - 1) * 0.05
-        raid.setdefault("shields", {})[uid] = {"reduce": red, "reflect": ref}
-        logs.append(f"🛡️ {p['name']} سپر سایه Lv.{sl} ({cost} MP)")
-    elif eq == "f_bind":
-        sl = s_lvl(p, eq)
-        mult = 1 + (sl - 1) * 0.25
-        dmg = max(40, int((ns["total_skill_atk"](p) * 2.15 + random.randint(10, 25)) * mult))
-        raid["boss_hp"] -= dmg
-        chance = 0.25 + (sl - 1) * 0.10
-        if raid["boss_hp"] > 0 and random.random() < chance:
-            skip_counter = True
-            logs.append(f"❄️ {p['name']} زنجیر سایه Lv.{sl} ({cost} MP): {dmg} | فلج!")
-        else:
-            logs.append(f"❄️ {p['name']} زنجیر سایه Lv.{sl} ({cost} MP): {dmg}")
-    elif eq == "f_domain":
-        sl = s_lvl(p, eq)
-        mult = 1 + (sl - 1) * 0.25
-        sh_b = ns["shadow_bonus"](p)
-        dmg = max(50, int((ns["total_skill_atk"](p) * 3.0 + sh_b * 1.8 + random.randint(15, 35)) * mult))
-        raid["boss_hp"] -= dmg
-        logs.append(f"🌌 {p['name']} قرم پادشاه Lv.{sl} ({cost} MP): {dmg}")
-    elif eq == "f_arise":
-        raid.setdefault("arise_used", set()).add(uid)
-        sum_atk = sum(s["atk"] for s in p["arise_squad"])
-        dmg = max(60, int((sum_atk * 2.2) + ns["total_skill_atk"](p) * 1.25))
-        raid["boss_hp"] -= dmg
-        logs.append(f"👑 {p['name']} Arise ({cost} MP): {dmg}")
-    else:
-        sl = s_lvl(p, eq)
-        mult = 1 + (sl - 1) * 0.18
-        dmg = max(25, int((ns["total_skill_atk"](p) * 1.85 + random.randint(5, 12)) * mult))
-        raid["boss_hp"] -= dmg
-        logs.append(f"🗡️ {p['name']} مهارت سایه Lv.{sl} ({cost} MP): {dmg}")
-
-    raid["members"][uid]["last_action"] = now
-
-    if raid["boss_hp"] > 0 and not skip_counter:
-        edmg = max(15, raid["boss_atk"] - int(ns["total_def"](p) * 0.6) + random.randint(-10, 30))
-        if uid in raid.get("shields", {}):
-            sh = raid["shields"].pop(uid)
-            reflect = int(edmg * sh["reflect"])
-            edmg = max(1, int(edmg * (1 - sh["reduce"])))
-            raid["boss_hp"] -= reflect
-            logs.append(f"🛡️ سپر: {edmg} جذب | {reflect} بازتاب")
-        p["hp"] -= edmg
-        logs.append(f"💥 باس زد به {p['name']}: {edmg}")
-        if p["hp"] <= 0:
-            p["hp"] = 1
-            raid["dead"].add(uid)
-            logs.append(f"💀 {p['name']} ناک‌داون شد!")
-        if raid["boss_hp"] <= 0:
-            raid["finished"] = True
-            raid["active"] = False
-            raid["boss_hp"] = 0
-            reward_lines = []
-            for m_uid, m_info in raid["members"].items():
-                mp = ns["SAVE_DATA"].get(m_uid)
-                if not mp:
-                    continue
-                ex = int((raid["exp"] + m_info["level"] * 100) * ns["premium_mult"](mp))
-                gd = int((raid["gold"] + m_info["level"] * 80) * ns["premium_mult"](mp))
-                mp["exp"] += ex
-                mp["gold"] += gd
-                mp["special_kills"] += 1
-                wp = int((20 + raid["weapon_lv"] * 2.2) * random.uniform(1.0, 1.5))
-                ws = int((18 + raid["weapon_lv"] * 2.0) * random.uniform(1.0, 1.5))
-                _, eqd = ns["give_weapon"](mp, f"🐉 سلاح رید {raid['boss_name']}", wp, ws, "رید-حماسی", "S")
-                lv_m = ns["check_level_up"](mp)
-                reward_lines.append(f"🎁 {m_info['name']}: +{ex}EXP, +{gd}💰, سلاح(⚔{wp}|🗡{ws})" + (" ✅" if eqd else ""))
-                if lv_m:
-                    reward_lines.append("   " + lv_m.replace("\n", " | "))
-            ns["save_data"]()
-            await query.edit_message_text(
-                "\n".join(logs) + f"\n\n🎉🎉 <b>باس رید {raid['boss_name']} شکست خورد!</b>\n" + "\n".join(reward_lines),
-                parse_mode="HTML"
-            )
-            return
-
-        if len(raid["dead"]) >= len(raid["members"]):
-            raid["active"] = False
-            raid["finished"] = True
-            ns["save_data"]()
-            await query.edit_message_text("\n".join(logs) + "\n\n💀 تمام اعضا ناک‌داون شدند! رید شکست خورد.", parse_mode="HTML")
-            return
-
-        ns["save_data"]()
-        await query.edit_message_text(
-            "\n".join(logs[-8:]) + "\n\n" + ns["raid_fight_text"](raid),
-            parse_mode="HTML", reply_markup=raid_fight_kb_final(chat_id)
-        )
-        return
-
-    return await prev_cb_final(update, context)
-
-ns["callback_handler"] = final_callback_handler
-
-try:
-    ns["main"]()
-except Exception:
-    traceback.print_exc()
