@@ -1406,6 +1406,7 @@ if data.startswith("grskl:"):
     return await prev_cb_final(update, context)
 
 ns["callback_handler"] = final_callback_handler
+
 try:
     ns["main"]()
 except Exception:
